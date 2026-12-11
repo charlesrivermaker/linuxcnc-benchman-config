@@ -163,7 +163,8 @@ net atc-out-limit-switch lcec.0.EL1008-digital-in-1.din-3
 #
 
 net atc-in-solenoid lcec.0.EL2008-digital-out-1.dout-2
-net spindle-clamp-solenoid clamp-latch.out => lcec.0.EL2008-digital-out-1.dout-4
+# (clamp-latch.out also feeds the motion inhibit below, on this same net)
+net clamp-manual-release clamp-latch.out => lcec.0.EL2008-digital-out-1.dout-4 manual-inhibit-or.in1
 net taper-blast-solenoid lcec.0.EL2008-digital-out-1.dout-5
 
 #
@@ -207,7 +208,6 @@ net clamp-button-released   clamp-button-off.out   => clamp-latch.reset
 # no G-code motion, no jogging. These are the manual states only, so a future
 # automatic tool change does not trigger the inhibits.
 net platter-manual-down  platter-latch.out => platter-solenoid-or.in0 manual-inhibit-or.in0
-net clamp-manual-release clamp-latch.out   => manual-inhibit-or.in1
 net manual-inhibit       manual-inhibit-or.out => motion.feed-inhibit motion.jog-inhibit
 
 # Platter solenoid = manual state OR automatic TC request (in1 not connected yet)
