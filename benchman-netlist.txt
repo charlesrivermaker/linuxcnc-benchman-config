@@ -11,31 +11,37 @@ INPUTS - 1st EL1008 (8-ch digital input)
  din-2      atc-in-limit-switch     reed switch, ATC cylinder in position
  din-3      atc-out-limit-switch    reed switch, ATC cylinder out position
 
- Front panel buttons (the "-frontpanel-button" nets, read inverted):
+ Front panel buttons (the "-frontpanel-button" nets, read inverted).
+ The platter up/down and drawbar release buttons are LATCHING buttons.
  din-4      din-4-not   platter-up-down-frontpanel-button
-                       -> toggles the ATC down solenoid (dout-1). Lowering is only
-                          allowed when the machine is on and no program is running
-                          (idle or paused is fine); raising is always allowed.
+                       -> drives the ATC down solenoid (dout-1) via a latch.
  din-5      din-5-not   platter-index-frontpanel-button
  din-6      din-6-not   drawbar-release-frontpanel-button
+                       -> drives the spindle clamp solenoid (dout-4) via a latch.
+
+ Latch behavior (din-4 and din-6): on the button's rising edge the HAL samples
+ "safe" (machine on, no program running; idle or paused is OK). If safe, the
+ solenoid follows the button. If not safe, the button is ignored until it is
+ switched off and on again. Switching the button off always clears the output.
 
  din-7      not used
 
- (Only din-4 has logic so far; din-5 and din-6 are not used by any logic yet.)
+ (din-5 is not used by any logic yet.)
 
 OUTPUTS - 1st EL2008 (8-ch digital output)
 ------------------------------------------
  dout-0     spindle-air-solenoid     Spindle bearing air supply solenoid
- dout-1     atc-down-solenoid        ATC down solenoid        (driven by din-4 toggle OR a future automatic TC request)
+ dout-1     atc-down-solenoid        ATC down solenoid        (driven by din-4 latch OR a future automatic TC request)
  dout-2     atc-in-solenoid          ATC in solenoid          (nothing drives it in HAL yet)
  dout-3     tool-length-sensor-blast Tool length sensor air blast (nothing drives it in HAL yet)
- dout-4     spindle-clamp-solenoid   Spindle clamp solenoid   (nothing drives it in HAL yet)
+ dout-4     spindle-clamp-solenoid   Spindle clamp solenoid   (driven by din-6 latch; energized = tool released)
  dout-5     taper-blast-solenoid     Taper blast solenoid     (nothing drives it in HAL yet)
  dout-6     mist-coolant-solenoid    Mist coolant solenoid    (driven by iocontrol.0.coolant-mist, M7)
  dout-7     flood-coolant-pump-relay Flood coolant pump relay (driven by iocontrol.0.coolant-flood, M8)
 
- While the platter is manually down (toggle state only, not an automatic TC),
- HAL sets motion.feed-inhibit and motion.jog-inhibit.
+ While the platter is manually down or the tool is manually released (latch
+ state only, not an automatic TC), HAL sets motion.feed-inhibit and
+ motion.jog-inhibit.
 
 NOT USED IN HAL
 ---------------
