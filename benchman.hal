@@ -178,9 +178,9 @@ setp joint.2.cia-timeout-ms 120000
 #
 
 # platter up/down and drawbar release are LATCHING buttons (state = request)
-net platter-up-down-frontpanel-button lcec.0.EL1008-digital-in-1.din-4-not => platter-latch.clk platter-button-off.in
-net platter-index-frontpanel-button lcec.0.EL1008-digital-in-1.din-5-not
-net drawbar-release-frontpanel-button lcec.0.EL1008-digital-in-1.din-6-not => clamp-latch.clk clamp-button-off.in
+net platter-up-down-frontpanel-button lcec.0.EL1008-dig-in-1.din-4-not => platter-latch.clk platter-button-off.in
+net platter-index-frontpanel-button lcec.0.EL1008-dig-in-1.din-5-not
+net drawbar-release-frontpanel-button lcec.0.EL1008-dig-in-1.din-6-not => clamp-latch.clk clamp-button-off.in
 
 
 
@@ -188,39 +188,39 @@ net drawbar-release-frontpanel-button lcec.0.EL1008-digital-in-1.din-6-not => cl
 #   ATC inputs 
 #
 
-net atc-down-limit-switch lcec.0.EL1008-digital-in-1.din-0
-net atc-up-limit-switch lcec.0.EL1008-digital-in-1.din-1
-net atc-in-limit-switch lcec.0.EL1008-digital-in-1.din-2
-net atc-out-limit-switch lcec.0.EL1008-digital-in-1.din-3
+net atc-down-limit-switch lcec.0.EL1008-dig-in-1.din-0
+net atc-up-limit-switch lcec.0.EL1008-dig-in-1.din-1
+net atc-in-limit-switch lcec.0.EL1008-dig-in-1.din-2
+net atc-out-limit-switch lcec.0.EL1008-dig-in-1.din-3
 
 #
 #    ATC outputs
 #
 
-net atc-in-solenoid lcec.0.EL2008-digital-out-1.dout-2
+net atc-in-solenoid lcec.0.EL2008-dig-out-1.dout-2
 # (clamp-latch.out also feeds the motion inhibit below, on this same net)
-net clamp-manual-release clamp-latch.out => lcec.0.EL2008-digital-out-1.dout-4 manual-inhibit-or.in1
-net taper-blast-solenoid lcec.0.EL2008-digital-out-1.dout-5
+net clamp-manual-release clamp-latch.out => lcec.0.EL2008-dig-out-1.dout-4 manual-inhibit-or.in1
+net taper-blast-solenoid lcec.0.EL2008-dig-out-1.dout-5
 
 #
 #    Spindle Bearing Air Supply Solenoid
 #
 
-net spindle-air-solenoid lcec.0.EL2008-digital-out-1.dout-0
+net spindle-air-solenoid lcec.0.EL2008-dig-out-1.dout-0
 
 #
 #    Mist & Flood Coolant outputs
 #
 
-net mist-coolant-solenoid iocontrol.0.coolant-mist => lcec.0.EL2008-digital-out-1.dout-6
-net flood-coolant-pump-relay iocontrol.0.coolant-flood => lcec.0.EL2008-digital-out-1.dout-7
+net mist-coolant-solenoid iocontrol.0.coolant-mist => lcec.0.EL2008-dig-out-1.dout-6
+net flood-coolant-pump-relay iocontrol.0.coolant-flood => lcec.0.EL2008-dig-out-1.dout-7
 
 #
 #    Tool Length Sensor
 #
 
 
-net tool-length-sensor-blast lcec.0.EL2008-digital-out-1.dout-3
+net tool-length-sensor-blast lcec.0.EL2008-dig-out-1.dout-3
 
 #
 #   Manual front panel controls (latching buttons: platter down, tool release)
@@ -246,6 +246,6 @@ net platter-manual-down  platter-latch.out => platter-solenoid-or.in0 manual-inh
 net manual-inhibit       manual-inhibit-or.out => motion.feed-inhibit motion.jog-inhibit
 
 # Platter solenoid = manual state OR automatic TC request (in1 not connected yet)
-net atc-down-solenoid    platter-solenoid-or.out => lcec.0.EL2008-digital-out-1.dout-1
+net atc-down-solenoid    platter-solenoid-or.out => lcec.0.EL2008-dig-out-1.dout-1
 
 setp iocontrol.0.emc-enable-in 1
