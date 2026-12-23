@@ -202,6 +202,10 @@ net atc-pos-cmd atc-index.pos-cmd => cia402.3.pos-cmd
 setp atc-index.pocket-offset [ATC]POCKET_OFFSET
 setp atc-index.max-vel [ATC]MAX_VEL
 setp atc-index.max-accel [ATC]MAX_ACCEL
+setp atc-index.positive-only [ATC]POSITIVE_ONLY
+# to select a pocket by hand for testing:
+#   halcmd setp atc-index.pocket 5
+#   halcmd setp atc-index.go 1     (then back to 0)
 
 #
 #   Front Panel Inputs

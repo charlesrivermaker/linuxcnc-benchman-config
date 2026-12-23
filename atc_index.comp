@@ -1,10 +1,16 @@
-component atc_index "Advance the tool carousel one pocket per button press";
+component atc_index "Index the tool carousel, or move it to a chosen pocket";
 
 description """
 Position units are pockets (set cia402 pos-scale to counts per pocket).
 
 A rising edge on button moves forward to the next pocket position, which is
-pocket-offset plus a whole number. A move starts only when allow is true and
+pocket-offset plus a whole number.
+
+A rising edge on go moves to the pocket number on the pocket pin (1 to pockets),
+taking the shortest way round, or always forward if positive-only is set.
+pocket-offset is the position of pocket 1.
+
+A move starts only when allow is true and
 the carousel is confirmed out (away from the spindle). Platter height does not
 matter. If it stops being out during a move, it decelerates and stops.
 
@@ -13,7 +19,11 @@ when the drive is enabled. If the carousel lags pos-cmd by more than max-error,
 fault is set and the drive is disabled until machine-on goes false.
 """;
 
-pin in bit button;
+pin in bit button "move forward one pocket";
+pin in s32 pocket "pocket to move to";
+pin in bit go "move to the pocket on the pocket pin";
+pin out s32 current_pocket "nearest pocket number";
+pin out bit in_position "stopped and lined up with a pocket";
 pin in bit allow "manual operation is safe (machine on, no program running)";
 pin in bit sw_in "carousel in reed switch";
 pin in bit sw_out "carousel out reed switch";
@@ -26,7 +36,9 @@ pin out bit enable "to cia402 enable";
 pin out bit idle "true when no move is in progress";
 pin out bit fault "following error trip";
 
-param rw float pocket_offset = 0 "position of any aligned pocket";
+param rw float pocket_offset = 0 "position of pocket 1";
+param rw s32 pockets = 12;
+param rw bit positive_only = 0 "never move backwards to reach a pocket";
 param rw float max_vel = 0.5 "pockets per second";
 param rw float max_accel = 1.0 "pockets per second squared";
 param rw float max_error = 0.1 "pockets";
@@ -34,7 +46,9 @@ param rw float max_error = 0.1 "pockets";
 variable double target;
 variable double vel;
 variable int moving;
+variable int dir = 1;
 variable int last_button = 1;
+variable int last_go = 1;
 
 function _;
 license "GPL";
@@ -47,9 +61,19 @@ FUNCTION(_) {
     int permit = sw_out && !sw_in && !in_cmd;
     double accel = max_accel > 0 ? max_accel : 1.0;
     double dv = accel * fperiod;
-    double remaining, brake;
+    double remaining, brake, delta;
+    int go_edge = go && !last_go;
+    int n = pockets > 0 ? pockets : 12;
+    int nearest;
 
     last_button = button;
+    last_go = go;
+
+    nearest = (int)floor(pos_fb - pocket_offset + 0.5) % n;
+    if (nearest < 0) nearest += n;
+    current_pocket = nearest + 1;
+    in_position = !moving &&
+        fabs(pos_fb - pocket_offset - floor(pos_fb - pocket_offset + 0.5)) < 0.02;
 
     if (!machine_on) fault = 0;
     enable = machine_on && !fault;
@@ -77,12 +101,33 @@ FUNCTION(_) {
     if (!moving && edge && allow && permit) {
         /* +0.05: a pocket we are just short of counts as the current one */
         target = pocket_offset + floor(pos_cmd - pocket_offset + 0.05) + 1.0;
+        dir = 1;
         moving = 1;
+    } else if (!moving && go_edge && allow && permit) {
+        if (pocket < 1 || pocket > n) {
+            rtapi_print_msg(RTAPI_MSG_ERR,
+                "atc_index: there is no pocket %d\n", (int)pocket);
+        } else {
+            /* distance forward to the pocket, 0 <= delta < n */
+            delta = fmod(pocket - 1 - (pos_cmd - pocket_offset), (double)n);
+            if (delta < 0) delta += n;
+            if (positive_only) {
+                /* already there, or a hair past: do not go all the way round */
+                if (delta > n - 0.01) delta -= n;
+            } else if (delta > n / 2.0) {
+                delta -= n;
+            }
+            target = pocket_offset +
+                floor(pos_cmd + delta - pocket_offset + 0.5);
+            if (positive_only && target < pos_cmd) target = pos_cmd;
+            dir = target >= pos_cmd ? 1 : -1;
+            moving = 1;
+        }
     }
 
     if (moving) {
         if (permit) {
-            remaining = target - pos_cmd;
+            remaining = dir * (target - pos_cmd);
             /* fastest speed from which we can still stop at the target */
             brake = dv * (sqrt(0.25 + 2.0 * remaining / (dv * fperiod)) - 0.5);
             vel += dv;
@@ -93,7 +138,7 @@ FUNCTION(_) {
                 vel = 0;
                 moving = 0;
             } else {
-                pos_cmd += vel * fperiod;
+                pos_cmd += dir * vel * fperiod;
             }
         } else {
             /* interlock lost: ramp to a stop where we are */
@@ -102,7 +147,7 @@ FUNCTION(_) {
                 vel = 0;
                 moving = 0;
             } else {
-                pos_cmd += vel * fperiod;
+                pos_cmd += dir * vel * fperiod;
             }
         }
     }
