@@ -2,7 +2,9 @@ loadrt [KINS]KINEMATICS
 loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS
 loadusr -W lcec_conf ethercat-conf.xml
 loadrt lcec
-loadrt cia402 count=3
+loadrt cia402 count=4
+# carousel indexing, build with: halcompile --install atc_index.comp
+loadrt atc_index names=atc-index
 
 # Manual platter up/down and tool clamp/release (latching front panel buttons)
 # logic -- see "Manual front panel controls" below
@@ -24,11 +26,14 @@ addf lcec.read-all servo-thread
 addf cia402.0.read-all servo-thread
 addf cia402.1.read-all servo-thread
 addf cia402.2.read-all servo-thread
+addf cia402.3.read-all servo-thread
+addf atc-index servo-thread
 addf motion-command-handler servo-thread
 addf motion-controller servo-thread
 addf cia402.0.write-all servo-thread
 addf cia402.1.write-all servo-thread
 addf cia402.2.write-all servo-thread
+addf cia402.3.write-all servo-thread
 addf lcec.write-all servo-thread
 
 #*************************
@@ -174,12 +179,37 @@ setp joint.2.request-custom-homing 1
 setp joint.2.cia-timeout-ms 120000
 
 #
+#  Tool carousel (not a motion joint). Units are pockets:
+#  131072 counts/motor rev * 30:1 / 12 pockets = 327680 counts per pocket
+#
+setp cia402.3.csp-mode 1
+setp cia402.3.pos-scale 327680
+
+net atc-status-word lcec.0.atc-servo.status-word => cia402.3.statusword
+net atc-drv-act-pos lcec.0.atc-servo.position-actual => cia402.3.drv-actual-position
+net atc-opmode-display lcec.0.atc-servo.mode-display => cia402.3.opmode-display
+net atc-controlword cia402.3.controlword => lcec.0.atc-servo.control-word
+net atc-drv-target-pos cia402.3.drv-target-position => lcec.0.atc-servo.target-position
+net atc-modes-of-operation cia402.3.opmode => lcec.0.atc-servo.control-mode
+
+# enabled whenever the machine is on (same source as the X drive)
+net x-enable-cmd => atc-index.machine-on
+net atc-enable atc-index.enable => cia402.3.enable
+net atc-op-enabled cia402.3.stat-op-enabled => atc-index.op-enabled
+net atc-pos-fb cia402.3.pos-fb => atc-index.pos-fb
+net atc-pos-cmd atc-index.pos-cmd => cia402.3.pos-cmd
+
+setp atc-index.pocket-offset [ATC]POCKET_OFFSET
+setp atc-index.max-vel [ATC]MAX_VEL
+setp atc-index.max-accel [ATC]MAX_ACCEL
+
+#
 #   Front Panel Inputs
 #
 
 # platter up/down and drawbar release are LATCHING buttons (state = request)
 net platter-up-down-frontpanel-button lcec.0.EL1008-dig-in-1.din-4-not => platter-latch.clk platter-button-off.in
-net platter-index-frontpanel-button lcec.0.EL1008-dig-in-1.din-5-not
+net platter-index-frontpanel-button lcec.0.EL1008-dig-in-1.din-5-not => atc-index.button
 net drawbar-release-frontpanel-button lcec.0.EL1008-dig-in-1.din-6-not => clamp-latch.clk clamp-button-off.in
 
 
@@ -190,14 +220,14 @@ net drawbar-release-frontpanel-button lcec.0.EL1008-dig-in-1.din-6-not => clamp-
 
 net atc-down-limit-switch lcec.0.EL1008-dig-in-1.din-0
 net atc-up-limit-switch lcec.0.EL1008-dig-in-1.din-1
-net atc-in-limit-switch lcec.0.EL1008-dig-in-1.din-2
-net atc-out-limit-switch lcec.0.EL1008-dig-in-1.din-3
+net atc-in-limit-switch lcec.0.EL1008-dig-in-1.din-2 => atc-index.sw-in
+net atc-out-limit-switch lcec.0.EL1008-dig-in-1.din-3 => atc-index.sw-out
 
 #
 #    ATC outputs
 #
 
-net atc-in-solenoid lcec.0.EL2008-dig-out-1.dout-2
+net atc-in-solenoid lcec.0.EL2008-dig-out-1.dout-2 atc-index.in-cmd
 # (clamp-latch.out also feeds the motion inhibit below, on this same net)
 net clamp-manual-release clamp-latch.out => lcec.0.EL2008-dig-out-1.dout-4 manual-inhibit-or.in1
 net taper-blast-solenoid lcec.0.EL2008-dig-out-1.dout-5
@@ -234,7 +264,7 @@ net tool-length-sensor-blast lcec.0.EL2008-dig-out-1.dout-3
 net machine-is-on        halui.machine.is-on       => manual-safe.in0
 net program-is-running   halui.program.is-running  => manual-not-running.in
 net program-not-running  manual-not-running.out   => manual-safe.in1
-net manual-safe          manual-safe.out           => platter-latch.data clamp-latch.data
+net manual-safe          manual-safe.out           => platter-latch.data clamp-latch.data atc-index.allow
 
 net platter-button-released platter-button-off.out => platter-latch.reset
 net clamp-button-released   clamp-button-off.out   => clamp-latch.reset

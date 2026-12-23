@@ -153,6 +153,10 @@
 		<slave idx="9" type="generic" vid="00400000" pid="00000715" configPdos="true" name="atc-servo">
 			<dcConf assignActivate="300" sync0Cycle="*1" sync0Shift="0"/>
 			<watchdog divider="2498" intervals="1000"/>
+			<!-- 2000.08h = 1: absolute encoder, linear mode, as on X/Y/Z -->
+			<sdoConfig idx="2000" subIdx="08">
+				<sdoDataRaw data="01 00"/>
+			</sdoConfig>
 			<syncManager idx="2" dir="out">
 				<pdo idx="1600">
 					<pdoEntry idx="6040" subIdx="00" bitLen="16" halPin="control-word" halType="u32"/>

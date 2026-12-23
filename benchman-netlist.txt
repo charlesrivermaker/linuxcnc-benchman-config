@@ -82,3 +82,9 @@ SERVO DRIVES (A6-EC) - CN1 HD15 connector wiring
  Check against the DI/DO function parameters in the drive: DI1 = P-OT,
  DI2 = N-OT, DO3 = brake (BRK-OFF) are the factory defaults. The 60FD
  pins in ethercat-conf.xml expose the limit inputs but nothing in HAL uses them.
+
+Tool carousel (atc-servo, 30:1, 12 pockets, not a motion joint)
+- Each press of the index button advances one pocket, positive direction only.
+- Allowed only with the machine on, no program running, and the carousel out
+  (away from the spindle). Platter height does not matter.
+- Pocket alignment: POCKET_OFFSET in the [ATC] section of benchman.ini.
