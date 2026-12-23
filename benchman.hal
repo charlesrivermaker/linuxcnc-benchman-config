@@ -9,11 +9,22 @@ loadrt atc_index names=atc-index
 # Manual platter up/down and tool clamp/release (latching front panel buttons)
 # logic -- see "Manual front panel controls" below
 loadrt flipflop names=platter-latch,clamp-latch
-loadrt not      names=manual-not-running,platter-button-off,clamp-button-off
-loadrt and2     names=manual-safe
+loadrt not      names=manual-not-running,platter-button-off,clamp-button-off,spindle-off,carousel-not-in,not-homing
+loadrt and2     names=carousel-permit
+loadrt wcomp    names=x-still,y-still,z-still
+# manual-safe: 9 input AND (0x100 + 9). any-homing: 3 input OR (0x200 + 3)
+loadrt logic    names=manual-safe,any-homing personality=0x109,0x203
 loadrt or2      names=platter-solenoid-or,manual-inhibit-or
 
 addf manual-not-running  servo-thread
+addf spindle-off         servo-thread
+addf carousel-not-in     servo-thread
+addf carousel-permit     servo-thread
+addf x-still             servo-thread
+addf y-still             servo-thread
+addf z-still             servo-thread
+addf any-homing          servo-thread
+addf not-homing          servo-thread
 addf manual-safe         servo-thread
 addf platter-button-off  servo-thread
 addf clamp-button-off    servo-thread
@@ -224,14 +235,14 @@ net drawbar-release-frontpanel-button lcec.0.EL1008-dig-in-1.din-6-not => clamp-
 
 net atc-down-limit-switch lcec.0.EL1008-dig-in-1.din-0
 net atc-up-limit-switch lcec.0.EL1008-dig-in-1.din-1
-net atc-in-limit-switch lcec.0.EL1008-dig-in-1.din-2 => atc-index.sw-in
-net atc-out-limit-switch lcec.0.EL1008-dig-in-1.din-3 => atc-index.sw-out
+net atc-in-limit-switch lcec.0.EL1008-dig-in-1.din-2 => carousel-not-in.in
+net atc-out-limit-switch lcec.0.EL1008-dig-in-1.din-3 => carousel-permit.in0
 
 #
 #    ATC outputs
 #
 
-net atc-in-solenoid lcec.0.EL2008-dig-out-1.dout-2 atc-index.in-cmd
+net atc-in-solenoid lcec.0.EL2008-dig-out-1.dout-2
 # (clamp-latch.out also feeds the motion inhibit below, on this same net)
 net clamp-manual-release clamp-latch.out => lcec.0.EL2008-dig-out-1.dout-4 manual-inhibit-or.in1
 net taper-blast-solenoid lcec.0.EL2008-dig-out-1.dout-5
@@ -257,18 +268,48 @@ net flood-coolant-pump-relay iocontrol.0.coolant-flood => lcec.0.EL2008-dig-out-
 net tool-length-sensor-blast lcec.0.EL2008-dig-out-1.dout-3
 
 #
-#   Manual front panel controls (latching buttons: platter down, tool release)
+#   Manual front panel controls (platter down, tool release, carousel index)
+#
+# A button press counts only if, at that moment: the machine is on, no program
+# is running, no axis is moving or homing, the carousel is not turning, the
+# spindle is off and the carousel is out. Otherwise it is ignored.
 #
 # Each latch is a D flip-flop: on the button's rising edge it samples "safe".
-# If safe (machine on, no program running; idle or paused is fine) the output
+# If safe the output
 # goes true and follows the button. If NOT safe at that moment the output stays
 # false and the button is ignored until it is switched off and on again.
 # Switching the button off always clears the output (raising/clamping is
 # always allowed).
-net machine-is-on        halui.machine.is-on       => manual-safe.in0
+# the carousel may rotate only when it is out, away from the spindle
+net carousel-switch-not-in carousel-not-in.out     => carousel-permit.in1
+net carousel-clear       carousel-permit.out       => atc-index.permit manual-safe.in-03
+
+setp x-still.min -0.001
+setp x-still.max  0.001
+setp y-still.min -0.001
+setp y-still.max  0.001
+setp z-still.min -0.001
+setp z-still.max  0.001
+
+net machine-is-on        halui.machine.is-on       => manual-safe.in-00
 net program-is-running   halui.program.is-running  => manual-not-running.in
-net program-not-running  manual-not-running.out   => manual-safe.in1
-net manual-safe          manual-safe.out           => platter-latch.data clamp-latch.data atc-index.allow
+net program-not-running  manual-not-running.out    => manual-safe.in-01
+net spindle-is-on        spindle.0.on              => spindle-off.in
+net spindle-is-off       spindle-off.out           => manual-safe.in-02
+net x-vel-cmd            => x-still.in
+net y-vel-cmd            => y-still.in
+net z-vel-cmd            => z-still.in
+net x-is-still           x-still.out               => manual-safe.in-04
+net y-is-still           y-still.out               => manual-safe.in-05
+net z-is-still           z-still.out               => manual-safe.in-06
+# drive homing moves the motor without a velocity command, so check separately
+net x-in-homing          joint.0.homing            => any-homing.in-00
+net y-in-homing          joint.1.homing            => any-homing.in-01
+net z-in-homing          joint.2.homing            => any-homing.in-02
+net some-joint-homing    any-homing.or             => not-homing.in
+net no-joint-homing      not-homing.out            => manual-safe.in-07
+net carousel-idle        atc-index.idle            => manual-safe.in-08
+net manual-safe          manual-safe.and           => platter-latch.data clamp-latch.data atc-index.allow
 
 net platter-button-released platter-button-off.out => platter-latch.reset
 net clamp-button-released   clamp-button-off.out   => clamp-latch.reset

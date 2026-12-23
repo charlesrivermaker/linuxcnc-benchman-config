@@ -85,8 +85,11 @@ SERVO DRIVES (A6-EC) - CN1 HD15 connector wiring
 
 Tool carousel (atc-servo, 30:1, 12 pockets, not a motion joint)
 - Each press of the index button advances one pocket, positive direction only.
-- Allowed only with the machine on, no program running, and the carousel out
-  (away from the spindle). Platter height does not matter.
+- The carousel rotates only when out (away from the spindle). Platter height
+  does not matter.
+- The platter, tool release and index buttons are ignored unless, when pressed:
+  machine on, no program running, nothing moving or homing, spindle off and
+  carousel out.
 - Selecting a pocket (atc-index.pocket, atc-index.go) takes the shortest way,
   or always forward if POSITIVE_ONLY = 1 in [ATC].
 - Pocket alignment: POCKET_OFFSET in the [ATC] section of benchman.ini.

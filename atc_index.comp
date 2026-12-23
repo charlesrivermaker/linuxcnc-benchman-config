@@ -10,9 +10,9 @@ A rising edge on go moves to the pocket number on the pocket pin (1 to pockets),
 taking the shortest way round, or always forward if positive-only is set.
 pocket-offset is the position of pocket 1.
 
-A move starts only when allow is true and
-the carousel is confirmed out (away from the spindle). Platter height does not
-matter. If it stops being out during a move, it decelerates and stops.
+A move starts only when allow and permit are both true. If permit goes false
+during a move, the carousel decelerates and stops. The interlock conditions
+behind both pins are wired in the HAL file.
 
 While the drive is not enabled, pos-cmd follows pos-fb so that it never jumps
 when the drive is enabled. If the carousel lags pos-cmd by more than max-error,
@@ -24,10 +24,8 @@ pin in s32 pocket "pocket to move to";
 pin in bit go "move to the pocket on the pocket pin";
 pin out s32 current_pocket "nearest pocket number";
 pin out bit in_position "stopped and lined up with a pocket";
-pin in bit allow "manual operation is safe (machine on, no program running)";
-pin in bit sw_in "carousel in reed switch";
-pin in bit sw_out "carousel out reed switch";
-pin in bit in_cmd "carousel in solenoid command";
+pin in bit allow "a new move may start";
+pin in bit permit "the carousel may rotate";
 pin in bit machine_on;
 pin in bit op_enabled "cia402 stat-op-enabled";
 pin in float pos_fb;
@@ -58,7 +56,6 @@ author "Jeremy Green";
 
 FUNCTION(_) {
     int edge = button && !last_button;
-    int permit = sw_out && !sw_in && !in_cmd;
     double accel = max_accel > 0 ? max_accel : 1.0;
     double dv = accel * fperiod;
     double remaining, brake, delta;
