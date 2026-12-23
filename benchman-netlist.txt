@@ -1,7 +1,7 @@
 BENCHMAN XT - PHYSICAL I/O LIST (from benchman.hal)
 ====================================================
 Pin numbers are the HAL names (din-0 = first input on the module).
-"1st EL1008" = EL1008-digital-in-1, "1st EL2008" = EL2008-digital-out-1.
+"1st EL1008" = EL1008-dig-in-1, "1st EL2008" = EL2008-dig-out-1.
 
 INPUTS - 1st EL1008 (8-ch digital input)
 ----------------------------------------
@@ -45,8 +45,8 @@ OUTPUTS - 1st EL2008 (8-ch digital output)
 
 NOT USED IN HAL
 ---------------
- 2nd EL1008 (EL1008-digital-in-2), 2nd EL2008 (EL2008-digital-out-2),
- EL3202-analog-in-1, atc-servo.
+ 2nd EL1008 (EL1008-dig-in-2), 2nd EL2008 (EL2008-dig-out-2),
+ EL3202-an-in-1, atc-servo.
 
 SERVO DRIVES (A6-EC) - CN1 HD15 connector wiring
 ------------------------------------------------
