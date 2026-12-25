@@ -10,6 +10,9 @@ A rising edge on go moves to the pocket number on the pocket pin (1 to pockets),
 taking the shortest way round, or always forward if positive-only is set.
 pocket-offset is the position of pocket 1.
 
+A rising edge on jog moves by jog-distance pockets (either direction), for
+lining up pocket 1. It obeys allow and permit like any other move.
+
 A move starts only when allow and permit are both true. If permit goes false
 during a move, the carousel decelerates and stops. The interlock conditions
 behind both pins are wired in the HAL file.
@@ -25,6 +28,8 @@ out later, an error message is shown with the drive's fault code.
 pin in bit button "move forward one pocket";
 pin in s32 pocket "pocket to move to";
 pin in bit go "move to the pocket on the pocket pin";
+pin in bit jog "move by jog-distance";
+pin in float jog_distance "pockets, negative to move backwards";
 pin out s32 current_pocket "nearest pocket number";
 pin out bit in_position "stopped and lined up with a pocket";
 pin in bit allow "a new move may start";
@@ -51,6 +56,7 @@ variable int moving;
 variable int dir = 1;
 variable int last_button = 1;
 variable int last_go = 1;
+variable int last_jog = 1;
 variable double not_ready_time;
 variable int not_ready_reported;
 
@@ -66,11 +72,13 @@ FUNCTION(_) {
     double dv = accel * fperiod;
     double remaining, brake, delta;
     int go_edge = go && !last_go;
+    int jog_edge = jog && !last_jog;
     int n = pockets > 0 ? pockets : 12;
     int nearest;
 
     last_button = button;
     last_go = go;
+    last_jog = jog;
 
     nearest = (int)floor(pos_fb - pocket_offset + 0.5) % n;
     if (nearest < 0) nearest += n;
@@ -139,6 +147,12 @@ FUNCTION(_) {
                 floor(pos_cmd + delta - pocket_offset + 0.5);
             if (positive_only && target < pos_cmd) target = pos_cmd;
             dir = target >= pos_cmd ? 1 : -1;
+            moving = 1;
+        }
+    } else if (!moving && jog_edge && allow && permit) {
+        if (fabs(jog_distance) <= 1.0) {
+            target = pos_cmd + jog_distance;
+            dir = jog_distance >= 0 ? 1 : -1;
             moving = 1;
         }
     }
