@@ -1,3 +1,6 @@
+# wait here until the servo drives are powered (front panel power button)
+loadusr -w python3 wait_for_drives.py
+
 loadrt [KINS]KINEMATICS
 loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS
 loadusr -W lcec_conf ethercat-conf.xml
