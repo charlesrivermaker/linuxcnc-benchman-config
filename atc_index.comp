@@ -17,6 +17,9 @@ behind both pins are wired in the HAL file.
 While the drive is not enabled, pos-cmd follows pos-fb so that it never jumps
 when the drive is enabled. If the carousel lags pos-cmd by more than max-error,
 fault is set and the drive is disabled until machine-on goes false.
+
+If the drive is asked to enable but is not enabled within 2 seconds, or drops
+out later, an error message is shown with the drive's fault code.
 """;
 
 pin in bit button "move forward one pocket";
@@ -33,6 +36,7 @@ pin out float pos_cmd;
 pin out bit enable "to cia402 enable";
 pin out bit idle "true when no move is in progress";
 pin out bit fault "following error trip";
+pin in float fault_code "drive error code (603Fh), used in the message";
 
 param rw float pocket_offset = 0 "position of pocket 1";
 param rw s32 pockets = 12;
@@ -47,6 +51,8 @@ variable int moving;
 variable int dir = 1;
 variable int last_button = 1;
 variable int last_go = 1;
+variable double not_ready_time;
+variable int not_ready_reported;
 
 function _;
 license "GPL";
@@ -74,6 +80,21 @@ FUNCTION(_) {
 
     if (!machine_on) fault = 0;
     enable = machine_on && !fault;
+
+    /* the carousel is not a joint, so LinuxCNC will not report this itself */
+    if (enable && !op_enabled) {
+        not_ready_time += fperiod;
+        if (not_ready_time > 2.0 && !not_ready_reported) {
+            not_ready_reported = 1;
+            rtapi_print_msg(RTAPI_MSG_ERR,
+                "Tool carousel drive is not enabled (fault code 0x%04X). "
+                "Check the code on the drive display.\n",
+                (unsigned int)fault_code);
+        }
+    } else {
+        not_ready_time = 0;
+        not_ready_reported = 0;
+    }
 
     if (!enable || !op_enabled) {
         pos_cmd = pos_fb;

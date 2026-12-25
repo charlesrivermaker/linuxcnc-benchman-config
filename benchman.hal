@@ -209,6 +209,8 @@ net atc-enable atc-index.enable => cia402.3.enable
 net atc-op-enabled cia402.3.stat-op-enabled => atc-index.op-enabled
 net atc-pos-fb cia402.3.pos-fb => atc-index.pos-fb
 net atc-pos-cmd atc-index.pos-cmd => cia402.3.pos-cmd
+# shown in the "carousel drive is not enabled" error message
+net atc-fault-code lcec.0.atc-servo.fault-code => atc-index.fault-code
 
 setp atc-index.pocket-offset [ATC]POCKET_OFFSET
 setp atc-index.max-vel [ATC]MAX_VEL

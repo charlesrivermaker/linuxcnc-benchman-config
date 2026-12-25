@@ -93,3 +93,6 @@ Tool carousel (atc-servo, 30:1, 12 pockets, not a motion joint)
 - Selecting a pocket (atc-index.pocket, atc-index.go) takes the shortest way,
   or always forward if POSITIVE_ONLY = 1 in [ATC].
 - Pocket alignment: POCKET_OFFSET in the [ATC] section of benchman.ini.
+- If the drive is not enabled within 2 s of machine on, an error message shows
+  its fault code. Er208 on the drive = encoder battery fault: set F31.10 = 4
+  and power cycle the drive.
