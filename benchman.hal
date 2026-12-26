@@ -214,6 +214,11 @@ net atc-pos-fb cia402.3.pos-fb => atc-index.pos-fb
 net atc-pos-cmd atc-index.pos-cmd => cia402.3.pos-cmd
 # shown in the "carousel drive is not enabled" error message
 net atc-fault-code lcec.0.atc-servo.fault-code => atc-index.fault-code
+# zeroing (atc_zero.py): homing method 35 makes the present position the
+# drive's home offset, 0, without moving
+net atc-home atc-index.home <=> cia402.3.home
+setp lcec.0.atc-servo.homing-method 35
+setp lcec.0.atc-servo.home-offset 0
 
 setp atc-index.pocket-offset [ATC]POCKET_OFFSET
 setp atc-index.max-vel [ATC]MAX_VEL

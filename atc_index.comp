@@ -13,6 +13,10 @@ pocket-offset is the position of pocket 1.
 A rising edge on jog moves by jog-distance pockets (either direction), for
 lining up pocket 1. It obeys allow and permit like any other move.
 
+A rising edge on zero makes the drive call its present position zero (drive
+homing method 35, set in the HAL file). The absolute encoder keeps it. Connect
+home to cia402 home. pos-cmd follows pos-fb meanwhile, as the position jumps.
+
 A move starts only when allow and permit are both true. If permit goes false
 during a move, the carousel decelerates and stops. The interlock conditions
 behind both pins are wired in the HAL file.
@@ -30,6 +34,9 @@ pin in s32 pocket "pocket to move to";
 pin in bit go "move to the pocket on the pocket pin";
 pin in bit jog "move by jog-distance";
 pin in float jog_distance "pockets, negative to move backwards";
+pin in bit zero "make the present position zero";
+pin io bit home "to cia402 home";
+pin out bit zeroing "true while the drive is being zeroed";
 pin out s32 current_pocket "nearest pocket number";
 pin out bit in_position "stopped and lined up with a pocket";
 pin in bit allow "a new move may start";
@@ -57,6 +64,9 @@ variable int dir = 1;
 variable int last_button = 1;
 variable int last_go = 1;
 variable int last_jog = 1;
+variable int last_zero = 1;
+variable double zero_time;
+variable double settle_time;
 variable double not_ready_time;
 variable int not_ready_reported;
 
@@ -73,12 +83,14 @@ FUNCTION(_) {
     double remaining, brake, delta;
     int go_edge = go && !last_go;
     int jog_edge = jog && !last_jog;
+    int zero_edge = zero && !last_zero;
     int n = pockets > 0 ? pockets : 12;
     int nearest;
 
     last_button = button;
     last_go = go;
     last_jog = jog;
+    last_zero = zero;
 
     nearest = (int)floor(pos_fb - pocket_offset + 0.5) % n;
     if (nearest < 0) nearest += n;
@@ -105,10 +117,44 @@ FUNCTION(_) {
     }
 
     if (!enable || !op_enabled) {
+        if (zeroing) {
+            home = 0;
+            zeroing = 0;
+        }
         pos_cmd = pos_fb;
         vel = 0;
         moving = 0;
         idle = 1;
+        return;
+    }
+
+    if (!zeroing && !moving && zero_edge && allow && permit) {
+        zeroing = 1;
+        home = 1;
+        zero_time = 0;
+        settle_time = 0;
+    }
+    if (zeroing) {
+        pos_cmd = pos_fb;
+        vel = 0;
+        idle = 0;
+        in_position = 0;
+        zero_time += fperiod;
+        if (home && zero_time > 5.0) {
+            home = 0;
+        }
+        if (!home) {
+            /* cia402 clears home when the drive is done; let it settle */
+            settle_time += fperiod;
+            if (settle_time > 0.5) {
+                zeroing = 0;
+                idle = 1;
+                if (fabs(pos_fb) > 0.01) {
+                    rtapi_print_msg(RTAPI_MSG_ERR,
+                        "Tool carousel was not zeroed by the drive\n");
+                }
+            }
+        }
         return;
     }
 

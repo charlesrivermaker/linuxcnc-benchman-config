@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Jog the tool carousel and set the position of pocket 1.
+"""Jog the tool carousel and zero it at pocket 1.
 
 Run while LinuxCNC is running, from a shell with the RIP environment:
     python3 atc_zero.py
@@ -55,21 +55,56 @@ def write_offset(path, value):
         f.write(text)
 
 
-def set_zero():
+def configured_offset(path):
+    with open(path) as f:
+        m = re.search(r"(?m)^POCKET_OFFSET[ \t]*=[ \t]*(\S+)", f.read())
+    if not m:
+        raise ValueError("no POCKET_OFFSET line in " + path)
+    return float(m.group(1))
+
+
+def finish_zero(root, button, polls=0):
+    """Wait for the drive to finish, then check that it really reads zero."""
+    try:
+        pins = read_pins()
+        if pins.get("zeroing") == "TRUE" and polls < 40:
+            root.after(250, finish_zero, root, button, polls + 1)
+            return
+        button.config(state="normal")
+        if pins.get("zeroing") != "FALSE" or abs(float(pins["pos-fb"])) > 0.01:
+            messagebox.showerror(
+                "Not zeroed", "The drive did not zero. Position reads %s."
+                % pins.get("pos-fb", "?"))
+            return
+        # pocket 1 is now position 0, so no offset is wanted
+        if configured_offset(INI) != 0.0:
+            write_offset(INI, 0.0)
+        halcmd("setp", "atc-index.pocket-offset", "0")
+        messagebox.showinfo("Done", "This position is now zero (pocket 1).")
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        button.config(state="normal")
+        messagebox.showerror("Not zeroed", str(e))
+
+
+def set_zero(root, button):
     try:
         pins = read_pins()
         if pins.get("idle") != "TRUE" or pins.get("op-enabled") != "TRUE":
             messagebox.showwarning(
                 "Not set", "The carousel drive must be enabled and stopped.")
             return
-        value = float(pins["pos-fb"])
-        if not messagebox.askyesno(
-                "Set pocket 1",
-                "Is pocket 1 at the tool change position?\n\n"
-                "POCKET_OFFSET will be set to %.4f" % value):
+        if pins.get("allow") != "TRUE" or pins.get("permit") != "TRUE":
+            messagebox.showwarning("Not set", "Blocked by an interlock.")
             return
-        write_offset(INI, value)
-        halcmd("setp", "atc-index.pocket-offset", "%.4f" % value)
+        if not messagebox.askyesno(
+                "Zero at pocket 1",
+                "Is pocket 1 at the tool change position?\n\n"
+                "The drive will call this position zero."):
+            return
+        button.config(state="disabled")
+        halcmd("setp", "atc-index.zero", "1")
+        halcmd("setp", "atc-index.zero", "0")
+        root.after(250, finish_zero, root, button)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
         messagebox.showerror("Not set", str(e))
 
@@ -77,6 +112,8 @@ def set_zero():
 def status_text(pins):
     if pins.get("op-enabled") != "TRUE":
         state = "drive not enabled (is the machine on?)"
+    elif pins.get("zeroing") == "TRUE":
+        state = "zeroing"
     elif pins.get("idle") != "TRUE":
         state = "moving"
     elif pins.get("permit") != "TRUE":
@@ -103,9 +140,10 @@ def main():
                       command=lambda d=sign * step: jog(d)
                       ).grid(row=row, column=col, padx=4, pady=2)
 
-    tk.Button(root, text="Set this position as pocket 1", height=2,
-              command=set_zero).grid(row=len(STEPS) + 1, column=0,
-                                     columnspan=2, sticky="ew", padx=8, pady=8)
+    zero_button = tk.Button(root, text="Zero here (pocket 1)", height=2)
+    zero_button.config(command=lambda: set_zero(root, zero_button))
+    zero_button.grid(row=len(STEPS) + 1, column=0, columnspan=2, sticky="ew",
+                     padx=8, pady=8)
 
     def refresh():
         try:
