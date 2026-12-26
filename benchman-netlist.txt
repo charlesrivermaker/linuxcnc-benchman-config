@@ -24,9 +24,16 @@ INPUTS - 1st EL1008 (8-ch digital input)
  solenoid follows the button. If not safe, the button is ignored until it is
  switched off and on again. Switching the button off always clears the output.
 
- din-7      not used
+ din-7      din-7-not   drawbar-clamped   spindle prox sensor, cable marked B
 
- (din-5 is not used by any logic yet.)
+INPUTS - 2nd EL1008 (EL1008-dig-in-2)
+-------------------------------------
+ din-0      din-0-not   drawbar-released  spindle prox sensor, the other cable
+ din-1..7   not used
+
+ Spindle drawbar sensors: brown +24 V, blue 0 V, black to the input. They are
+ NPN, so each black wire needs a 2.2k (1/2 W) pull-up to +24 V. The input reads
+ FALSE when detected. Neither senses whether a tool is in the spindle.
 
 OUTPUTS - 1st EL2008 (8-ch digital output)
 ------------------------------------------
@@ -45,8 +52,7 @@ OUTPUTS - 1st EL2008 (8-ch digital output)
 
 NOT USED IN HAL
 ---------------
- 2nd EL1008 (EL1008-dig-in-2), 2nd EL2008 (EL2008-dig-out-2),
- EL3202-an-in-1, atc-servo.
+ 2nd EL2008 (EL2008-dig-out-2), EL3202-an-in-1.
 
 SERVO DRIVES (A6-EC) - CN1 HD15 connector wiring
 ------------------------------------------------

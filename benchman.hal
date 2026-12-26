@@ -243,6 +243,13 @@ net atc-up-limit-switch lcec.0.EL1008-dig-in-1.din-1
 net atc-in-limit-switch lcec.0.EL1008-dig-in-1.din-2 => carousel-not-in.in
 net atc-out-limit-switch lcec.0.EL1008-dig-in-1.din-3 => carousel-permit.in0
 
+# Spindle drawbar prox sensors (NPN, each with a 2.2k pull-up to +24V).
+# The input is FALSE when the sensor detects, so use the inverted pins.
+# A broken wire or unpowered sensor reads as not detected.
+# Neither one senses whether a tool is present. Nothing uses these yet.
+net drawbar-clamped  lcec.0.EL1008-dig-in-1.din-7-not
+net drawbar-released lcec.0.EL1008-dig-in-2.din-0-not
+
 #
 #    ATC outputs
 #
