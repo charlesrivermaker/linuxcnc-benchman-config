@@ -18,7 +18,10 @@ loadrt wcomp    names=x-still,y-still,z-still
 # manual-safe: 9 input AND (0x100 + 9). any-homing: 3 input OR (0x200 + 3)
 loadrt logic    names=manual-safe,any-homing personality=0x109,0x203
 loadrt or2      names=platter-solenoid-or,manual-inhibit-or
+loadrt timedelay names=spindle-air-delay,spindle-start-delay
 
+addf spindle-air-delay   servo-thread
+addf spindle-start-delay servo-thread
 addf manual-not-running  servo-thread
 addf spindle-off         servo-thread
 addf carousel-not-in     servo-thread
@@ -268,7 +271,21 @@ net taper-blast-solenoid lcec.0.EL2008-dig-out-1.dout-5
 #    Spindle Bearing Air Supply Solenoid
 #
 
-net spindle-air-solenoid lcec.0.EL2008-dig-out-1.dout-0
+# Positive pressure that keeps cutting dust out of the bearings. On as soon as
+# the spindle is commanded on, and held after it is commanded off (M5 or E-stop)
+# while the spindle ramps down (VFD deceleration is 10 s from full speed).
+# spindle.0.on is connected to spindle-air-delay.in on the spindle-is-on net
+# below, and the front panel interlocks use this signal as "spindle not yet
+# stopped". Quitting LinuxCNC drops the output at once.
+setp spindle-air-delay.on-delay 0
+setp spindle-air-delay.off-delay 15
+net spindle-air-solenoid spindle-air-delay.out => lcec.0.EL2008-dig-out-1.dout-0
+
+# The spindle run outputs are not wired yet. When they are, drive them from
+# spindle-run-delayed so the air is on before the spindle starts to turn.
+setp spindle-start-delay.on-delay 1
+setp spindle-start-delay.off-delay 0
+net spindle-run-delayed spindle-start-delay.out
 
 #
 #    Mist & Flood Coolant outputs
@@ -311,7 +328,10 @@ setp z-still.max  0.001
 net machine-is-on        halui.machine.is-on       => manual-safe.in-00
 net program-is-running   halui.program.is-running  => manual-not-running.in
 net program-not-running  manual-not-running.out    => manual-safe.in-01
-net spindle-is-on        spindle.0.on              => spindle-off.in
+net spindle-is-on        spindle.0.on              => spindle-air-delay.in spindle-start-delay.in
+# "spindle off" for the interlocks means the air off-delay has run out too, so
+# the spindle has had time to stop
+net spindle-air-solenoid => spindle-off.in
 net spindle-is-off       spindle-off.out           => manual-safe.in-02
 net x-vel-cmd            => x-still.in
 net y-vel-cmd            => y-still.in
