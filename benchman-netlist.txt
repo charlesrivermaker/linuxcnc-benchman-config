@@ -1,4 +1,4 @@
-BENCHMAN XT - PHYSICAL I/O LIST (from benchman.hal)
+BENCHMAN XT - PHYSICAL I/O LIST (from benchman.hal and atc.hal)
 ====================================================
 Pin numbers are the HAL names (din-0 = first input on the module).
 "1st EL1008" = EL1008-dig-in-1, "1st EL2008" = EL2008-dig-out-1.
@@ -56,7 +56,7 @@ NOT USED IN HAL
 
 SERVO DRIVES (A6-EC) - CN1 HD15 connector wiring
 ------------------------------------------------
- Not defined in benchman.hal (the drives handle these signals internally).
+ Not defined in the HAL files (the drives handle these signals internally).
  Wiring below is from the user, with the CN1 signal names from the A6-EC
  manual (Electrical Installation, CN1 user control terminal). Same
  premade HD15 cable on each drive (X, Y, Z).
