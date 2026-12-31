@@ -139,7 +139,7 @@ setp y-still.max  0.001
 setp z-still.min -0.001
 setp z-still.max  0.001
 
-net machine-is-on        halui.machine.is-on       => manual-safe.in-00
+net machine-is-on        => manual-safe.in-00
 net program-is-running   halui.program.is-running  => manual-not-running.in
 net program-not-running  manual-not-running.out    => manual-safe.in-01
 # "spindle off" for the interlocks means the air off-delay has run out too, so

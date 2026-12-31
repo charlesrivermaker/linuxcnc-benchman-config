@@ -11,10 +11,11 @@ loadrt cia402 count=4
 # the thread here so that it runs between the drive reads and writes)
 loadrt atc_index names=atc-index
 
-loadrt timedelay names=spindle-air-delay,spindle-start-delay
+loadrt timedelay names=spindle-air-delay,spindle-start-delay,auto-home-delay
 
 addf spindle-air-delay   servo-thread
 addf spindle-start-delay servo-thread
+addf auto-home-delay     servo-thread
 
 addf lcec.read-all servo-thread
 addf cia402.0.read-all servo-thread
@@ -205,5 +206,15 @@ net flood-coolant-pump-relay iocontrol.0.coolant-flood => lcec.0.EL2008-dig-out-
 
 
 net tool-length-sensor-blast lcec.0.EL2008-dig-out-1.dout-3
+
+#
+#    Automatic homing
+#
+# The encoders are absolute, so home all axes (no motion, see benchman.ini)
+# shortly after machine on. LinuxCNC enforces soft limits only on homed axes.
+setp auto-home-delay.on-delay 2
+setp auto-home-delay.off-delay 0
+net machine-is-on        halui.machine.is-on => auto-home-delay.in
+net auto-home-request    auto-home-delay.out => halui.home-all
 
 setp iocontrol.0.emc-enable-in 1

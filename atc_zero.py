@@ -153,6 +153,17 @@ class Machine:
                     "and tool release buttons.")
         return None
 
+    def limited(self, distance):
+        """Shorten a Z jog so it ends inside the limits; 0 if already there.
+
+        LinuxCNC does not apply soft limits to an axis that has not been homed.
+        """
+        z = self.z()
+        axis = self.stat.axis[2]
+        if distance > 0:
+            return max(0.0, min(distance, axis["max_position_limit"] - z))
+        return min(0.0, max(distance, axis["min_position_limit"] - z))
+
     def jog_z(self, distance):
         self.command.mode(linuxcnc.MODE_MANUAL)
         self.command.wait_complete(1)
@@ -369,6 +380,12 @@ class Window:
             reason = self.machine.why_z_cannot_move()
             if reason:
                 messagebox.showwarning("Not moved", reason)
+                return
+            if not signal("z-is-still"):
+                return              # limits are worked out from a stopped Z
+            distance = self.machine.limited(distance)
+            if abs(distance) < 0.00005:
+                messagebox.showinfo("Not moved", "Z is at its limit.")
                 return
             self.machine.jog_z(distance)
         except ERRORS as e:
