@@ -38,8 +38,8 @@ INPUTS - 2nd EL1008 (EL1008-dig-in-2)
 OUTPUTS - 1st EL2008 (8-ch digital output)
 ------------------------------------------
  dout-0     spindle-air-solenoid     Spindle bearing air supply solenoid (on with the spindle, held 15 s after)
- dout-1     atc-down-solenoid        ATC down solenoid        (driven by din-4 latch OR a future automatic TC request)
- dout-2     atc-in-solenoid          ATC in solenoid          (nothing drives it in HAL yet)
+ dout-1     atc-down-solenoid        ATC down solenoid        (din-4 latch OR atc_zero.py; held until the carousel is out)
+ dout-2     atc-in-solenoid          ATC in solenoid          (requested only by atc_zero.py; needs the down switch)
  dout-3     tool-length-sensor-blast Tool length sensor air blast (nothing drives it in HAL yet)
  dout-4     spindle-clamp-solenoid   Spindle clamp solenoid   (driven by din-6 latch; energized = tool released)
  dout-5     taper-blast-solenoid     Taper blast solenoid     (nothing drives it in HAL yet)
@@ -101,6 +101,12 @@ Tool carousel (atc-servo, 30:1, 12 pockets, not a motion joint)
 - Pocket alignment: POCKET_OFFSET in the [ATC] section of benchman.ini.
   atc_zero.py (jog buttons, run while LinuxCNC is running) zeroes the drive
   at pocket 1, so POCKET_OFFSET stays 0.
+- atc_zero.py calibration mode: move the carousel down/up and in/out, turn it
+  while in, jog Z, and record TOOL_CHANGE_Z in [ATC]. It moves the carousel in
+  only when down and raises it only when out.
+- HAL enforces that last rule for every source: in needs the down switch, and
+  down is held until the out switch is made. It cannot cover outputs dropping
+  when LinuxCNC quits or loses power.
 - If the drive is not enabled within 2 s of machine on, an error message shows
   its fault code. Er208 on the drive = encoder battery fault: set F31.10 = 4
   and power cycle the drive.

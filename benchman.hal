@@ -12,12 +12,15 @@ loadrt atc_index names=atc-index
 # Manual platter up/down and tool clamp/release (latching front panel buttons)
 # logic -- see "Manual front panel controls" below
 loadrt flipflop names=platter-latch,clamp-latch
-loadrt not      names=manual-not-running,platter-button-off,clamp-button-off,spindle-off,carousel-not-in,not-homing
-loadrt and2     names=carousel-permit
+loadrt not      names=manual-not-running,platter-button-off,clamp-button-off,spindle-off,carousel-not-in,not-homing,atc-not-out
+loadrt and2     names=carousel-permit,atc-in-gate,atc-down-hold
 loadrt wcomp    names=x-still,y-still,z-still
-# manual-safe: 9 input AND (0x100 + 9). any-homing: 3 input OR (0x200 + 3)
-loadrt logic    names=manual-safe,any-homing personality=0x109,0x203
-loadrt or2      names=platter-solenoid-or,manual-inhibit-or
+# manual-safe, atc-cal-ok: 9 input AND (0x100 + 9). any-homing, atc-down-any:
+# 3 input OR (0x200 + 3)
+loadrt logic    names=manual-safe,any-homing,atc-cal-ok,atc-down-any personality=0x109,0x203,0x109,0x203
+loadrt or2      names=platter-solenoid-or,manual-inhibit-or,atc-permit-or,atc-allow-or,atc-in-may
+# times out the carousel calibration override if atc_zero.py stops
+loadrt oneshot  names=atc-cal-alive
 loadrt timedelay names=spindle-air-delay,spindle-start-delay
 
 addf spindle-air-delay   servo-thread
@@ -32,12 +35,21 @@ addf z-still             servo-thread
 addf any-homing          servo-thread
 addf not-homing          servo-thread
 addf manual-safe         servo-thread
+addf atc-cal-alive       servo-thread
+addf atc-cal-ok          servo-thread
+addf atc-permit-or       servo-thread
+addf atc-allow-or        servo-thread
 addf platter-button-off  servo-thread
 addf clamp-button-off    servo-thread
 addf platter-latch       servo-thread
 addf clamp-latch         servo-thread
 addf platter-solenoid-or servo-thread
 addf manual-inhibit-or   servo-thread
+addf atc-in-may          servo-thread
+addf atc-in-gate         servo-thread
+addf atc-not-out         servo-thread
+addf atc-down-hold       servo-thread
+addf atc-down-any        servo-thread
 
 addf lcec.read-all servo-thread
 addf cia402.0.read-all servo-thread
@@ -262,7 +274,6 @@ net drawbar-released lcec.0.EL1008-dig-in-2.din-0-not
 #    ATC outputs
 #
 
-net atc-in-solenoid lcec.0.EL2008-dig-out-1.dout-2
 # (clamp-latch.out also feeds the motion inhibit below, on this same net)
 net clamp-manual-release clamp-latch.out => lcec.0.EL2008-dig-out-1.dout-4 manual-inhibit-or.in1
 net taper-blast-solenoid lcec.0.EL2008-dig-out-1.dout-5
@@ -316,7 +327,7 @@ net tool-length-sensor-blast lcec.0.EL2008-dig-out-1.dout-3
 # always allowed).
 # the carousel may rotate only when it is out, away from the spindle
 net carousel-switch-not-in carousel-not-in.out     => carousel-permit.in1
-net carousel-clear       carousel-permit.out       => atc-index.permit manual-safe.in-03
+net carousel-clear       carousel-permit.out       => atc-permit-or.in0 manual-safe.in-03
 
 setp x-still.min -0.001
 setp x-still.max  0.001
@@ -346,7 +357,7 @@ net z-in-homing          joint.2.homing            => any-homing.in-02
 net some-joint-homing    any-homing.or             => not-homing.in
 net no-joint-homing      not-homing.out            => manual-safe.in-07
 net carousel-idle        atc-index.idle            => manual-safe.in-08
-net manual-safe          manual-safe.and           => platter-latch.data clamp-latch.data atc-index.allow
+net manual-safe          manual-safe.and           => platter-latch.data clamp-latch.data atc-allow-or.in0
 
 net platter-button-released platter-button-off.out => platter-latch.reset
 net clamp-button-released   clamp-button-off.out   => clamp-latch.reset
@@ -357,7 +368,52 @@ net clamp-button-released   clamp-button-off.out   => clamp-latch.reset
 net platter-manual-down  platter-latch.out => platter-solenoid-or.in0 manual-inhibit-or.in0
 net manual-inhibit       manual-inhibit-or.out => motion.feed-inhibit motion.jog-inhibit
 
-# Platter solenoid = manual state OR automatic TC request (in1 not connected yet)
-net atc-down-solenoid    platter-solenoid-or.out => lcec.0.EL2008-dig-out-1.dout-1
+#
+#   Carousel cylinder interlock
+#
+# The carousel must never move in while it is up, or up while it is in (when up
+# it sits inside a cylindrical shield). Every request goes through here.
+# - In: energizes only with the down switch made. Once on it stays on while
+#   requested, so a flickering switch cannot pull the carousel back out.
+# - Down: held while In is energized, and after that until the out switch is
+#   made, whatever the buttons or atc_zero.py ask.
+# HAL cannot cover outputs that drop because LinuxCNC quit or lost power.
+# Down requests: the manual latch or atc_zero.py (platter-solenoid-or). An
+# automatic TC request will need to be ORed in there too.
+net atc-in-request       atc-in-gate.in0
+net atc-down-limit-switch => atc-in-may.in0
+net atc-in-solenoid      atc-in-gate.out => lcec.0.EL2008-dig-out-1.dout-2 atc-in-may.in1 atc-down-any.in-01
+net atc-in-allowed       atc-in-may.out => atc-in-gate.in1
+
+net atc-down-requested   platter-solenoid-or.out => atc-down-any.in-00
+net atc-out-limit-switch => atc-not-out.in
+net atc-not-fully-out    atc-not-out.out => atc-down-hold.in1
+net atc-down-solenoid    atc-down-any.or => lcec.0.EL2008-dig-out-1.dout-1 atc-down-hold.in0
+net atc-down-held        atc-down-hold.out => atc-down-any.in-02
+
+#
+#   Carousel calibration (atc_zero.py)
+#
+# In calibration mode the carousel may be turned while it is not out. Everything
+# else still applies: machine on, no program running, spindle off, no axis
+# moving or homing. The front panel buttons keep their normal interlocks.
+# atc_zero.py writes the atc-cal-* signals (and atc-in-request) with
+# "halcmd sets". The override drops 1 s after its heartbeat stops. The two
+# solenoid signals hold their state, so closing the window never moves anything.
+setp atc-cal-alive.width 1.0
+net atc-cal-request      atc-cal-ok.in-00
+net atc-cal-heartbeat    atc-cal-alive.in
+net atc-cal-is-alive     atc-cal-alive.out         => atc-cal-ok.in-01
+net machine-is-on        => atc-cal-ok.in-02
+net program-not-running  => atc-cal-ok.in-03
+net spindle-is-off       => atc-cal-ok.in-04
+net x-is-still           => atc-cal-ok.in-05
+net y-is-still           => atc-cal-ok.in-06
+net z-is-still           => atc-cal-ok.in-07
+net no-joint-homing      => atc-cal-ok.in-08
+net atc-cal-active       atc-cal-ok.and            => atc-permit-or.in1 atc-allow-or.in1
+net atc-may-rotate       atc-permit-or.out         => atc-index.permit
+net atc-may-start        atc-allow-or.out          => atc-index.allow
+net atc-cal-down         platter-solenoid-or.in1
 
 setp iocontrol.0.emc-enable-in 1

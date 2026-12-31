@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Jog the tool carousel and zero it at pocket 1.
+"""Calibrate the tool carousel: pocket 1 position and tool change height.
 
 Run while LinuxCNC is running, from a shell with the RIP environment:
     python3 atc_zero.py
-The carousel moves only when the HAL interlocks allow it (machine on, carousel
+The carousel turns only when the HAL interlocks allow it (machine on, carousel
 out, spindle off, nothing else moving).
+
+Calibration mode also lets the carousel be moved down, up, in and out, and be
+turned while it is in, so a tool in the spindle can be lowered into a pocket to
+check the alignment. The carousel is only moved in when it is down and only
+raised when it is out. Closing the window leaves it where it is.
 """
 
 import os
@@ -13,10 +18,18 @@ import subprocess
 import tkinter as tk
 from tkinter import messagebox
 
+import linuxcnc
+
 INI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "benchman.ini")
 
 # pockets; 1 pocket = 30 degrees of carousel
 STEPS = [1.0, 0.1, 0.01, 0.002]
+
+Z_STEPS = [1.0, 0.1, 0.01, 0.001]   # inches
+Z_JOG_SPEED = 0.5                   # inches per second
+Z_TOP = 0.0                         # machine coordinate, top of travel
+Z_AT_TOP = 0.005                    # this close to the top counts as there
+Z_UP_FEED = 60                      # inches per minute
 
 
 def halcmd(*args):
@@ -43,23 +56,23 @@ def jog(distance):
         messagebox.showerror("Jog failed", str(e))
 
 
-def write_offset(path, value):
-    """Replace POCKET_OFFSET in the INI file, leaving everything else alone."""
+def write_value(path, key, value):
+    """Replace one numeric setting in the INI file, leaving the rest alone."""
     with open(path, newline="") as f:
         text = f.read()
-    text, count = re.subn(r"(?m)^(POCKET_OFFSET[ \t]*=[ \t]*)[^\r\n]*",
+    text, count = re.subn(r"(?m)^(%s[ \t]*=[ \t]*)[^\r\n]*" % key,
                           lambda m: m.group(1) + "%.4f" % value, text)
     if count != 1:
-        raise ValueError("expected one POCKET_OFFSET line in " + path)
+        raise ValueError("expected one %s line in %s" % (key, path))
     with open(path, "w", newline="") as f:
         f.write(text)
 
 
-def configured_offset(path):
+def configured_value(path, key):
     with open(path) as f:
-        m = re.search(r"(?m)^POCKET_OFFSET[ \t]*=[ \t]*(\S+)", f.read())
+        m = re.search(r"(?m)^%s[ \t]*=[ \t]*(\S+)" % key, f.read())
     if not m:
-        raise ValueError("no POCKET_OFFSET line in " + path)
+        raise ValueError("no %s line in %s" % (key, path))
     return float(m.group(1))
 
 
@@ -77,8 +90,8 @@ def finish_zero(root, button, polls=0):
                 % pins.get("pos-fb", "?"))
             return
         # pocket 1 is now position 0, so no offset is wanted
-        if configured_offset(INI) != 0.0:
-            write_offset(INI, 0.0)
+        if configured_value(INI, "POCKET_OFFSET") != 0.0:
+            write_value(INI, "POCKET_OFFSET", 0.0)
         halcmd("setp", "atc-index.pocket-offset", "0")
         messagebox.showinfo("Done", "This position is now zero (pocket 1).")
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
@@ -109,53 +122,335 @@ def set_zero(root, button):
         messagebox.showerror("Not set", str(e))
 
 
-def status_text(pins):
-    if pins.get("op-enabled") != "TRUE":
-        state = "drive not enabled (is the machine on?)"
-    elif pins.get("zeroing") == "TRUE":
-        state = "zeroing"
-    elif pins.get("idle") != "TRUE":
-        state = "moving"
-    elif pins.get("permit") != "TRUE":
-        state = "blocked: carousel must be out"
-    elif pins.get("allow") != "TRUE":
-        state = "blocked: interlock (spindle, program or axis motion)"
-    else:
-        state = "ready"
-    return "position %s pockets\nnearest pocket %s\n%s" % (
-        pins.get("pos-fb", "?"), pins.get("current-pocket", "?"), state)
+def signal(name):
+    return halcmd("gets", name).strip() == "TRUE"
+
+
+def set_signal(name, on):
+    halcmd("sets", name, "1" if on else "0")
+
+
+class Machine:
+    """The LinuxCNC side: machine position and Z motion."""
+
+    def __init__(self):
+        self.stat = linuxcnc.stat()
+        self.command = linuxcnc.command()
+
+    def z(self):
+        self.stat.poll()
+        return self.stat.actual_position[2]
+
+    def why_z_cannot_move(self):
+        """None if Z may be moved from here, otherwise the reason."""
+        self.stat.poll()
+        if self.stat.task_state != linuxcnc.STATE_ON:
+            return "The machine is not on."
+        if self.stat.interp_state != linuxcnc.INTERP_IDLE:
+            return "A program or MDI command is running."
+        if signal("platter-manual-down") or signal("clamp-manual-release"):
+            return ("Motion is inhibited: switch off the front panel platter "
+                    "and tool release buttons.")
+        return None
+
+    def jog_z(self, distance):
+        self.command.mode(linuxcnc.MODE_MANUAL)
+        self.command.wait_complete(1)
+        self.stat.poll()
+        joint_mode = self.stat.motion_mode == linuxcnc.TRAJ_MODE_FREE
+        speed = Z_JOG_SPEED if distance > 0 else -Z_JOG_SPEED
+        # joint 2 and axis Z are both number 2
+        self.command.jog(linuxcnc.JOG_INCREMENT, joint_mode, 2, speed,
+                         abs(distance))
+
+    def start_z_up(self):
+        self.command.mode(linuxcnc.MODE_MDI)
+        self.command.wait_complete(1)
+        self.command.mdi("G20 G94 G53 G1 Z%.4f F%d" % (Z_TOP, Z_UP_FEED))
+
+    def z_move_done(self):
+        self.stat.poll()
+        return self.stat.interp_state == linuxcnc.INTERP_IDLE and self.stat.inpos
+
+    def manual_mode(self):
+        self.command.mode(linuxcnc.MODE_MANUAL)
+
+    def stop(self):
+        self.command.abort()
+
+
+ERRORS = (OSError, ValueError, KeyError, subprocess.SubprocessError,
+          linuxcnc.error)
+
+
+class Window:
+    def __init__(self, root):
+        self.root = root
+        self.machine = Machine()
+        self.moving_z = False       # raising Z before bringing the carousel in
+        self.cal = tk.BooleanVar(value=False)
+        self.z_first = tk.BooleanVar(value=True)
+        self.cal_buttons = []
+        root.title("Carousel calibration")
+
+        self.status = tk.Label(root, width=52, height=8, justify="left",
+                               anchor="nw")
+        self.status.grid(row=0, column=0, columnspan=2, padx=8, pady=8)
+
+        turn = tk.LabelFrame(root, text="Turn carousel (pockets)")
+        turn.grid(row=1, column=0, padx=8, sticky="n")
+        for row, step in enumerate(STEPS):
+            for col, sign, name in ((0, -1, "-"), (1, 1, "+")):
+                tk.Button(turn, text="%s %g" % (name, step), width=10,
+                          height=2,
+                          command=lambda d=sign * step: self.turn(d)
+                          ).grid(row=row, column=col, padx=3, pady=2)
+
+        zframe = tk.LabelFrame(root, text="Jog Z (inches)")
+        zframe.grid(row=1, column=1, padx=8, sticky="n")
+        for row, step in enumerate(Z_STEPS):
+            for col, sign, name in ((0, -1, "down"), (1, 1, "up")):
+                tk.Button(zframe, text="%s %g" % (name, step), width=10,
+                          height=2,
+                          command=lambda d=sign * step: self.jog_z(d)
+                          ).grid(row=row, column=col, padx=3, pady=2)
+
+        self.zero_button = tk.Button(root, text="Zero here (pocket 1)",
+                                     height=2)
+        self.zero_button.config(
+            command=lambda: set_zero(root, self.zero_button))
+        self.zero_button.grid(row=2, column=0, sticky="ew", padx=8, pady=8)
+        tk.Button(root, text="Record Z as tool change height", height=2,
+                  command=self.record_height
+                  ).grid(row=2, column=1, sticky="ew", padx=8, pady=8)
+
+        cal = tk.LabelFrame(root, text="Move carousel")
+        cal.grid(row=3, column=0, columnspan=2, sticky="ew", padx=8, pady=4)
+        tk.Checkbutton(cal, text="Calibration mode (bypass carousel-out "
+                       "interlock)", variable=self.cal
+                       ).grid(row=0, column=0, columnspan=4, sticky="w")
+        tk.Checkbutton(cal, text="Raise Z all the way before moving the "
+                       "carousel in", variable=self.z_first
+                       ).grid(row=1, column=0, columnspan=4, sticky="w")
+        for col, (name, action) in enumerate((
+                ("Down", self.down), ("Up", self.up),
+                ("In", self.carousel_in), ("Out", self.carousel_out))):
+            button = tk.Button(cal, text=name, width=10, height=2,
+                               command=lambda a=action: self.guarded(a))
+            button.grid(row=2, column=col, padx=4, pady=4)
+            self.cal_buttons.append(button)
+
+        tk.Button(root, text="STOP", height=2, bg="red", fg="white",
+                  command=self.stop
+                  ).grid(row=4, column=0, columnspan=2, sticky="ew", padx=8,
+                         pady=8)
+
+        self.heartbeat()
+        self.refresh()
+
+    # -- calibration override --------------------------------------------
+
+    def heartbeat(self):
+        """Keep the HAL override alive while the checkbox is ticked."""
+        try:
+            set_signal("atc-cal-request", self.cal.get())
+            set_signal("atc-cal-heartbeat", True)
+            set_signal("atc-cal-heartbeat", False)
+        except (OSError, subprocess.SubprocessError):
+            pass                    # the status text reports this
+        self.root.after(300, self.heartbeat)
+
+    # -- carousel cylinders ----------------------------------------------
+
+    def ready(self):
+        """True if a carousel cylinder may be switched now."""
+        if self.moving_z:
+            return False
+        if not (self.cal.get() and signal("atc-cal-active")
+                and read_pins().get("idle") == "TRUE"):
+            messagebox.showwarning(
+                "Not moved", "Needs calibration mode, machine on, no program "
+                "running, spindle off, and nothing moving.")
+            return False
+        return True
+
+    def guarded(self, action):
+        try:
+            if self.ready():
+                action()
+        except ERRORS as e:
+            messagebox.showerror("Not moved", str(e))
+
+    def down(self):
+        set_signal("atc-cal-down", True)
+
+    def up(self):
+        if not signal("atc-out-limit-switch") or signal("atc-in-request"):
+            messagebox.showwarning("Not moved",
+                                   "Move the carousel out before raising it.")
+            return
+        set_signal("atc-cal-down", False)
+
+    def carousel_in(self):
+        if not signal("atc-down-limit-switch"):
+            messagebox.showwarning("Not moved",
+                                   "Move the carousel down first.")
+            return
+        if not self.z_first.get() or self.machine.z() >= Z_TOP - Z_AT_TOP:
+            self.energize_in()
+            return
+        reason = self.machine.why_z_cannot_move()
+        if reason:
+            messagebox.showwarning("Not moved", reason)
+            return
+        self.machine.start_z_up()
+        self.moving_z = True
+        self.root.after(250, self.finish_z_up, 0)
+
+    def energize_in(self):
+        # hold the carousel down too, so the front panel button cannot raise it
+        if not signal("atc-down-limit-switch"):
+            messagebox.showwarning("Not moved",
+                                   "The carousel is no longer down.")
+            return
+        set_signal("atc-cal-down", True)
+        set_signal("atc-in-request", True)
+
+    def finish_z_up(self, polls):
+        if not self.moving_z:
+            return                  # STOP was pressed
+        try:
+            at_top = self.machine.z() >= Z_TOP - Z_AT_TOP
+            # give the MDI command time to start before believing "done"
+            done = self.machine.z_move_done() and (at_top or polls >= 4)
+            if not done and polls < 120:
+                self.root.after(250, self.finish_z_up, polls + 1)
+                return
+            self.moving_z = False
+            if polls >= 120:
+                self.machine.stop()
+            self.machine.manual_mode()
+            if self.machine.z() < Z_TOP - Z_AT_TOP:
+                messagebox.showwarning(
+                    "Not moved", "Z did not reach the top, so the carousel "
+                    "was left out.")
+                return
+            # the interlock needs a moment to see that Z has stopped
+            self.root.after(250, self.guarded, self.energize_in)
+        except ERRORS as e:
+            self.moving_z = False
+            messagebox.showerror("Not moved", str(e))
+
+    def carousel_out(self):
+        if self.machine.z() < Z_TOP - Z_AT_TOP and not messagebox.askyesno(
+                "Carousel out", "Z is not at the top. Is the tool clear of "
+                "the pocket?"):
+            return
+        set_signal("atc-in-request", False)
+
+    # -- turning, Z and recording ----------------------------------------
+
+    def turn(self, distance):
+        try:
+            if (abs(distance) >= 0.1 and not signal("atc-out-limit-switch")
+                    and not messagebox.askyesno(
+                        "Turn carousel", "The carousel is not out. Is the "
+                        "tool clear of it?")):
+                return
+        except ERRORS as e:
+            messagebox.showerror("Jog failed", str(e))
+            return
+        jog(distance)
+
+    def jog_z(self, distance):
+        try:
+            if self.moving_z:
+                return
+            reason = self.machine.why_z_cannot_move()
+            if reason:
+                messagebox.showwarning("Not moved", reason)
+                return
+            self.machine.jog_z(distance)
+        except ERRORS as e:
+            messagebox.showerror("Jog failed", str(e))
+
+    def record_height(self):
+        try:
+            z = self.machine.z()
+            if not messagebox.askyesno(
+                    "Tool change height",
+                    "Save Z %.4f (machine coordinates) as the tool change "
+                    "height?" % z):
+                return
+            write_value(INI, "TOOL_CHANGE_Z", z)
+        except ERRORS as e:
+            messagebox.showerror("Not saved", str(e))
+
+    def stop(self):
+        self.moving_z = False
+        try:
+            self.machine.stop()
+        except ERRORS as e:
+            messagebox.showerror("Stop failed", str(e))
+
+    # -- status ------------------------------------------------------------
+
+    def status_text(self):
+        pins = read_pins()
+        if not pins:
+            return "atc-index not found. Is LinuxCNC running?"
+        if pins.get("op-enabled") != "TRUE":
+            state = "drive not enabled (is the machine on?)"
+        elif pins.get("zeroing") == "TRUE":
+            state = "zeroing"
+        elif pins.get("idle") != "TRUE":
+            state = "moving"
+        elif pins.get("permit") != "TRUE":
+            state = "blocked: carousel must be out"
+        elif pins.get("allow") != "TRUE":
+            state = "blocked: interlock (spindle, program or axis motion)"
+        else:
+            state = "ready"
+
+        def where(a, b, a_name, b_name):
+            found = [name for name, sig in ((a_name, a), (b_name, b))
+                     if signal(sig)]
+            return found[0] if len(found) == 1 else "between / unknown"
+
+        return "\n".join((
+            "position %s pockets, nearest pocket %s"
+            % (pins.get("pos-fb", "?"), pins.get("current-pocket", "?")),
+            state,
+            "carousel height: " + where(
+                "atc-up-limit-switch", "atc-down-limit-switch", "up", "down"),
+            "carousel: " + where(
+                "atc-in-limit-switch", "atc-out-limit-switch", "in", "out"),
+            "Z %.4f (machine)" % self.machine.z(),
+            "saved tool change height %.4f"
+            % configured_value(INI, "TOOL_CHANGE_Z"),
+            "CALIBRATION MODE" if signal("atc-cal-active") else "",
+        ))
+
+    def refresh(self):
+        try:
+            self.status.config(text=self.status_text())
+            state = "normal" if self.cal.get() else "disabled"
+            for button in self.cal_buttons:
+                button.config(state=state)
+        except ERRORS:
+            self.status.config(text="cannot read LinuxCNC. Is it running, and\n"
+                                    "rip-environment loaded in this shell?")
+        self.root.after(300, self.refresh)
 
 
 def main():
     root = tk.Tk()
-    root.title("Carousel zero")
-
-    status = tk.Label(root, width=48, height=3, justify="left", anchor="w")
-    status.grid(row=0, column=0, columnspan=2, padx=8, pady=8)
-
-    for row, step in enumerate(STEPS, start=1):
-        for col, sign, name in ((0, -1, "-"), (1, 1, "+")):
-            tk.Button(root, text="%s %g pocket" % (name, step), width=18,
-                      height=2,
-                      command=lambda d=sign * step: jog(d)
-                      ).grid(row=row, column=col, padx=4, pady=2)
-
-    zero_button = tk.Button(root, text="Zero here (pocket 1)", height=2)
-    zero_button.config(command=lambda: set_zero(root, zero_button))
-    zero_button.grid(row=len(STEPS) + 1, column=0, columnspan=2, sticky="ew",
-                     padx=8, pady=8)
-
-    def refresh():
-        try:
-            pins = read_pins()
-            status.config(text=status_text(pins) if pins
-                          else "atc-index not found. Is LinuxCNC running?")
-        except (OSError, subprocess.SubprocessError):
-            status.config(text="cannot run halcmd. Is LinuxCNC running, and\n"
-                               "rip-environment loaded in this shell?")
-        root.after(300, refresh)
-
-    refresh()
+    try:
+        Window(root)
+    except linuxcnc.error as e:
+        root.withdraw()
+        messagebox.showerror("Cannot start", "%s\nIs LinuxCNC running?" % e)
+        return
     root.mainloop()
 
 
