@@ -8,7 +8,7 @@ out, spindle off, nothing else moving).
 
 Calibration mode also lets the carousel be moved down, up, in and out, and be
 turned while it is in, so a tool in the spindle can be lowered into a pocket to
-check the alignment. The carousel is only moved in when it is down and only
+check the alignment, and released there. The carousel is only moved in when it is down and only
 raised when it is out. Closing the window leaves it where it is.
 """
 
@@ -204,7 +204,7 @@ class Window:
         self.cal_buttons = []
         root.title("Carousel calibration")
 
-        self.status = tk.Label(root, width=52, height=8, justify="left",
+        self.status = tk.Label(root, width=52, height=9, justify="left",
                                anchor="nw")
         self.status.grid(row=0, column=0, columnspan=2, padx=8, pady=8)
 
@@ -213,7 +213,6 @@ class Window:
         for row, step in enumerate(STEPS):
             for col, sign, name in ((0, -1, "-"), (1, 1, "+")):
                 tk.Button(turn, text="%s %g" % (name, step), width=10,
-                          height=2,
                           command=lambda d=sign * step: self.turn(d)
                           ).grid(row=row, column=col, padx=3, pady=2)
 
@@ -222,7 +221,6 @@ class Window:
         for row, step in enumerate(Z_STEPS):
             for col, sign, name in ((0, -1, "down"), (1, 1, "up")):
                 tk.Button(zframe, text="%s %g" % (name, step), width=10,
-                          height=2,
                           command=lambda d=sign * step: self.jog_z(d)
                           ).grid(row=row, column=col, padx=3, pady=2)
 
@@ -239,10 +237,10 @@ class Window:
         cal.grid(row=3, column=0, columnspan=2, sticky="ew", padx=8, pady=4)
         tk.Checkbutton(cal, text="Calibration mode (bypass carousel-out "
                        "interlock)", variable=self.cal
-                       ).grid(row=0, column=0, columnspan=4, sticky="w")
+                       ).grid(row=0, column=0, columnspan=6, sticky="w")
         tk.Checkbutton(cal, text="Raise Z all the way before moving the "
                        "carousel in", variable=self.z_first
-                       ).grid(row=1, column=0, columnspan=4, sticky="w")
+                       ).grid(row=1, column=0, columnspan=6, sticky="w")
         for col, (name, action) in enumerate((
                 ("Down", self.down), ("Up", self.up),
                 ("In", self.carousel_in), ("Out", self.carousel_out))):
@@ -250,6 +248,13 @@ class Window:
                                command=lambda a=action: self.guarded(a))
             button.grid(row=2, column=col, padx=4, pady=4)
             self.cal_buttons.append(button)
+        release = tk.Button(cal, text="Release tool", width=10, height=2,
+                            command=lambda: self.guarded(self.release))
+        release.grid(row=2, column=4, padx=4, pady=4)
+        self.cal_buttons.append(release)
+        # clamping is allowed at any time
+        tk.Button(cal, text="Clamp tool", width=10, height=2,
+                  command=self.clamp).grid(row=2, column=5, padx=4, pady=4)
 
         tk.Button(root, text="STOP", height=2, bg="red", fg="white",
                   command=self.stop
@@ -359,6 +364,23 @@ class Window:
             return
         set_signal("atc-in-request", False)
 
+    # -- drawbar -----------------------------------------------------------
+
+    def release(self):
+        if not messagebox.askyesno(
+                "Release tool", "The holder will drop if nothing is holding "
+                "it. Is it in a pocket, or are you holding it?"):
+            return
+        # the dialog may have been open a while
+        if signal("atc-cal-active"):
+            set_signal("atc-cal-release", True)
+
+    def clamp(self):
+        try:
+            set_signal("atc-cal-release", False)
+        except ERRORS as e:
+            messagebox.showerror("Not clamped", str(e))
+
     # -- turning, Z and recording ----------------------------------------
 
     def turn(self, distance):
@@ -442,6 +464,10 @@ class Window:
                 "atc-up-limit-switch", "atc-down-limit-switch", "up", "down"),
             "carousel: " + where(
                 "atc-in-limit-switch", "atc-out-limit-switch", "in", "out"),
+            "drawbar release: %s, sensors: %s" % (
+                "ON" if signal("atc-release-solenoid") else "off",
+                where("drawbar-clamped", "drawbar-released",
+                      "clamped", "released")),
             "Z %.4f (machine)" % self.machine.z(),
             "saved tool change height %.4f"
             % configured_value(INI, "TOOL_CHANGE_Z"),

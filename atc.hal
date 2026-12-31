@@ -9,12 +9,12 @@
 # logic -- see "Manual front panel controls" below
 loadrt flipflop names=platter-latch,clamp-latch
 loadrt not      names=manual-not-running,platter-button-off,clamp-button-off,spindle-off,carousel-not-in,not-homing,atc-not-out
-loadrt and2     names=carousel-permit,atc-in-gate,atc-down-hold
+loadrt and2     names=carousel-permit,atc-in-gate,atc-down-hold,atc-release-gate
 loadrt wcomp    names=x-still,y-still,z-still
 # manual-safe, atc-cal-ok: 9 input AND (0x100 + 9). any-homing, atc-down-any:
 # 3 input OR (0x200 + 3)
 loadrt logic    names=manual-safe,any-homing,atc-cal-ok,atc-down-any personality=0x109,0x203,0x109,0x203
-loadrt or2      names=platter-solenoid-or,manual-inhibit-or,atc-permit-or,atc-allow-or,atc-in-may
+loadrt or2      names=platter-solenoid-or,manual-inhibit-or,atc-permit-or,atc-allow-or,atc-in-may,atc-release-may,atc-release-or
 # times out the carousel calibration override if atc_zero.py stops
 loadrt oneshot  names=atc-cal-alive
 
@@ -43,6 +43,9 @@ addf atc-in-gate         servo-thread
 addf atc-not-out         servo-thread
 addf atc-down-hold       servo-thread
 addf atc-down-any        servo-thread
+addf atc-release-may     servo-thread
+addf atc-release-gate    servo-thread
+addf atc-release-or      servo-thread
 
 #
 #  Tool carousel (not a motion joint). Units are pockets:
@@ -112,7 +115,8 @@ net drawbar-released lcec.0.EL1008-dig-in-2.din-0-not
 #
 
 # (clamp-latch.out also feeds the motion inhibit below, on this same net)
-net clamp-manual-release clamp-latch.out => lcec.0.EL2008-dig-out-1.dout-4 manual-inhibit-or.in1
+# The release solenoid itself (dout-4) is driven at the end of this file.
+net clamp-manual-release clamp-latch.out => atc-release-or.in0 manual-inhibit-or.in1
 net taper-blast-solenoid lcec.0.EL2008-dig-out-1.dout-5
 
 #
@@ -217,3 +221,15 @@ net atc-cal-active       atc-cal-ok.and            => atc-permit-or.in1 atc-allo
 net atc-may-rotate       atc-permit-or.out         => atc-index.permit
 net atc-may-start        atc-allow-or.out          => atc-index.allow
 net atc-cal-down         platter-solenoid-or.in1
+
+#
+#   Drawbar release from atc_zero.py
+#
+# Engages only in calibration mode, then stays until the window's Clamp button,
+# so Z can be jogged with the tool released (unlike the front panel button,
+# this does not inhibit motion).
+net atc-cal-release      atc-release-gate.in0
+net atc-cal-active       => atc-release-may.in0
+net atc-cal-releasing    atc-release-gate.out => atc-release-may.in1 atc-release-or.in1
+net atc-release-allowed  atc-release-may.out => atc-release-gate.in1
+net atc-release-solenoid atc-release-or.out => lcec.0.EL2008-dig-out-1.dout-4
